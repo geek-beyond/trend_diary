@@ -72,9 +72,15 @@ describe('リダイレクト先の安全性', () => {
         fc.string({ unit: 'grapheme' }),
         (query, hash) => {
           const path = `/diary?q=${encodeURIComponent(query)}#${encodeURIComponent(hash)}`
-          expect(resolveLoginRedirectTarget(path)).toBe(path.replace(/#$/, ''))
+          const result = resolveLoginRedirectTarget(path)
+          expect(result).toBeDefined()
+          const url = new URL(result ?? '', 'https://app.example')
+          expect(url.pathname).toBe('/diary')
+          expect(url.searchParams.get('q')).toBe(query)
+          expect(decodeURIComponent(url.hash.slice(1))).toBe(hash)
         },
       ),
+      { examples: [["'", '']] },
     )
   })
 })

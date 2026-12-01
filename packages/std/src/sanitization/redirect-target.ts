@@ -16,6 +16,8 @@ export function resolveLoginRedirectTarget(
   try {
     const url = new URL(rawValue, REDIRECT_BASE_URL)
     if (url.origin !== REDIRECT_BASE_URL) return undefined
+    // ドットセグメント解消後の // は、返却先で外部ホストとして再解釈されるため拒否する。
+    if (url.pathname.startsWith('//')) return undefined
     if (LOGIN_FLOW_PATHS.includes(url.pathname)) return undefined
 
     return `${url.pathname}${url.search}${url.hash}`

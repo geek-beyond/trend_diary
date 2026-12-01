@@ -1,3 +1,4 @@
+import * as fc from 'fast-check'
 import { resolveLoginRedirectTarget } from './redirect-target'
 
 describe('resolveLoginRedirectTarget', () => {
@@ -30,8 +31,50 @@ describe('resolveLoginRedirectTarget', () => {
       { outline: 'ログイン画面自身', input: '/login' },
       { outline: 'クエリ付きのログイン画面自身', input: '/login?foo=bar' },
       { outline: '新規登録画面', input: '/signup' },
+      { outline: '正規化後に外部ホストになるパス', input: '/.//a.aa' },
     ])('$outlineはundefinedを返す', ({ input }) => {
       expect(resolveLoginRedirectTarget(input)).toBeUndefined()
     })
+  })
+})
+
+describe('リダイレクト先の安全性', () => {
+  it('返却したパスを再解決しても同一オリジンであり、再検証しても変わらないこと', () => {
+    const urlCharacters = fc
+      .array(fc.constantFrom('/', '\\', '.', '%2e', '%2f', '\t', '\n', 'a', ':', '?', '#'))
+      .map((parts) => `/${parts.join('')}`)
+    fc.assert(
+      fc.property(fc.oneof(fc.string({ unit: 'grapheme' }), urlCharacters), (input) => {
+        const result = resolveLoginRedirectTarget(input)
+        if (result === undefined) return
+        expect(new URL(result, 'https://app.example').origin).toBe('https://app.example')
+        expect(resolveLoginRedirectTarget(result)).toBe(result)
+      }),
+    )
+  })
+
+  it('ドットセグメントの解消でプロトコル相対URLになる入力を拒否すること', () => {
+    fc.assert(
+      fc.property(
+        fc.constantFrom('.', '%2e', '%2E', 'a/..', 'a/%2e%2e'),
+        fc.domain(),
+        (prefix, host) => {
+          expect(resolveLoginRedirectTarget(`/${prefix}//${host}`)).toBeUndefined()
+        },
+      ),
+    )
+  })
+
+  it('内部パスのクエリとハッシュを保持すること', () => {
+    fc.assert(
+      fc.property(
+        fc.string({ unit: 'grapheme' }),
+        fc.string({ unit: 'grapheme' }),
+        (query, hash) => {
+          const path = `/diary?q=${encodeURIComponent(query)}#${encodeURIComponent(hash)}`
+          expect(resolveLoginRedirectTarget(path)).toBe(path.replace(/#$/, ''))
+        },
+      ),
+    )
   })
 })

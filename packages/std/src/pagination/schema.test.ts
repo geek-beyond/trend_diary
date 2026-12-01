@@ -1,9 +1,11 @@
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import {
   DEFAULT_LIMIT,
   DEFAULT_MOBILE_LIMIT,
   DEFAULT_PAGE,
   MAX_LIMIT,
+  MAX_PAGE,
   MIN_LIMIT,
   offsetPaginationMobileSchema,
   offsetPaginationSchema,
@@ -105,3 +107,44 @@ describe('offsetPaginationMobileSchema', () => {
     })
   }
 })
+
+describe.each([offsetPaginationSchema, offsetPaginationMobileSchema])(
+  'ページネーションの性質',
+  (schema) => {
+    it('範囲内の数値とその文字列表現が同じ結果になること', () => {
+      fc.assert(
+        fc.property(
+          fc.integer({ min: 1, max: MAX_PAGE }),
+          fc.integer({ min: MIN_LIMIT, max: MAX_LIMIT }),
+          (page, limit) => {
+            expect(schema.parse({ page: String(page), limit: String(limit) })).toEqual({
+              page,
+              limit,
+            })
+            expect(schema.parse({ page, limit })).toEqual({ page, limit })
+          },
+        ),
+      )
+    })
+
+    it('範囲外のpageとlimitを数値・文字列のどちらでも拒否すること', () => {
+      const invalidPage = fc.oneof(fc.integer({ max: 0 }), fc.integer({ min: MAX_PAGE + 1 }))
+      const invalidLimit = fc.oneof(
+        fc.integer({ max: MIN_LIMIT - 1 }),
+        fc.integer({ min: MAX_LIMIT + 1 }),
+      )
+      fc.assert(
+        fc.property(invalidPage, invalidLimit, (page, limit) => {
+          for (const input of [
+            { page },
+            { page: String(page) },
+            { limit },
+            { limit: String(limit) },
+          ]) {
+            expect(schema.safeParse(input).success).toBe(false)
+          }
+        }),
+      )
+    })
+  },
+)

@@ -1,3 +1,4 @@
+import * as fc from 'fast-check'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { normalizeDateTime, serializeDateTime } from './datetime'
 
@@ -62,5 +63,32 @@ describe('normalizeDateTime', () => {
 describe('serializeDateTime', () => {
   it('Date を ISO-8601(UTC) 文字列へ変換する', () => {
     expect(serializeDateTime(new Date(EPOCH_MS))).toBe('2024-01-02T03:04:05.000Z')
+  })
+})
+
+describe('DB日時変換の性質', () => {
+  const date = fc.date({
+    min: new Date('1900-01-01T00:00:00Z'),
+    max: new Date('2100-12-31T23:59:59Z'),
+    noInvalidDate: true,
+  })
+
+  it('ISO文字列・epochミリ秒を経由しても同じ瞬間に戻ること', () => {
+    fc.assert(
+      fc.property(date, (input) => {
+        for (const value of [serializeDateTime(input), input.getTime(), BigInt(input.getTime())]) {
+          expect(normalizeDateTime(value).getTime()).toBe(input.getTime())
+        }
+      }),
+    )
+  })
+
+  it('タイムゾーンのないSQL日時をUTCとして解釈すること', () => {
+    fc.assert(
+      fc.property(date, (input) => {
+        const sql = input.toISOString().slice(0, 19).replace('T', ' ')
+        expect(normalizeDateTime(sql).getTime()).toBe(Math.floor(input.getTime() / 1000) * 1000)
+      }),
+    )
   })
 })

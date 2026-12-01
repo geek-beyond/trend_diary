@@ -122,7 +122,7 @@ jobs:
           if ((${#app_projects[@]} == 0)); then
             app_projects_json='[]'
           else
-            app_projects_json=$(printf '%s\n' "${app_projects[@]}" | jq -sc 'map(fromjson)')
+            app_projects_json=$(printf '%s\n' "${app_projects[@]}" | jq -sc .)
           fi
 
           if ((${#projects[@]} == 0)); then

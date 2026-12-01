@@ -1,3 +1,4 @@
+import * as fc from 'fast-check'
 import { addJstDays, toJstDate, toJstDateString } from './date'
 
 describe('Common Date Module', () => {
@@ -35,5 +36,25 @@ describe('Common Date Module', () => {
       const invalidInput = 'invalid'
       expect(() => addJstDays(invalidInput, 1)).toThrow(`Invalid date string: ${invalidInput}`)
     })
+  })
+})
+
+describe('JST日付演算の性質', () => {
+  it('日付の往復変換と日数の加算・減算で元の暦日に戻ること', () => {
+    const date = fc.date({
+      min: new Date('1900-01-01T00:00:00Z'),
+      max: new Date('2100-12-31T00:00:00Z'),
+      noInvalidDate: true,
+    })
+    fc.assert(
+      fc.property(date, fc.integer({ min: -3660, max: 3660 }), (input, days) => {
+        const day = input.toISOString().slice(0, 10)
+        expect(toJstDateString(toJstDate(day))).toBe(day)
+        expect(addJstDays(addJstDays(day, days), -days)).toBe(day)
+        expect(toJstDate(addJstDays(day, days)).getTime() - toJstDate(day).getTime()).toBe(
+          days * 86400000,
+        )
+      }),
+    )
   })
 })

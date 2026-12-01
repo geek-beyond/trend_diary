@@ -1,3 +1,4 @@
+import * as fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import { fromDbId, isWithinDbIdRange, toDbId, toDbIds } from './id'
 
@@ -88,5 +89,38 @@ describe('fromDbId', () => {
     ])('$name はRangeErrorを投げる', ({ input }) => {
       expect(() => fromDbId(input)).toThrow(RangeError)
     })
+  })
+})
+
+describe('DB ID変換の性質', () => {
+  const validId = fc.bigInt({ min: 0n, max: MAX_SAFE })
+
+  it('安全整数範囲のID配列を往復変換しても値と順序を保持すること', () => {
+    fc.assert(
+      fc.property(fc.array(validId), (ids) => {
+        expect(toDbIds(ids).map(fromDbId)).toEqual(ids)
+      }),
+    )
+  })
+
+  it('範囲外のbigintを含む配列は丸めずに拒否すること', () => {
+    const invalidId = fc.oneof(fc.bigInt({ max: -1n }), fc.bigInt({ min: MAX_SAFE + 1n }))
+    fc.assert(
+      fc.property(fc.array(validId), invalidId, fc.array(validId), (before, id, after) => {
+        expect(isWithinDbIdRange(id)).toBe(false)
+        expect(() => toDbIds([...before, id, ...after])).toThrow(RangeError)
+      }),
+    )
+  })
+
+  it('非負の安全整数以外のnumberを拒否すること', () => {
+    fc.assert(
+      fc.property(
+        fc.double().filter((id) => !Number.isSafeInteger(id) || id < 0),
+        (id) => {
+          expect(() => fromDbId(id)).toThrow(RangeError)
+        },
+      ),
+    )
   })
 })

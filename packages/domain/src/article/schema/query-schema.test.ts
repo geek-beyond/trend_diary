@@ -1,3 +1,4 @@
+import * as fc from 'fast-check'
 import { articleQuerySchema } from './query-schema'
 
 describe('記事検索スキーマ', () => {
@@ -319,5 +320,47 @@ describe('記事検索スキーマ', () => {
         })
       }).not.toThrow()
     })
+  })
+})
+
+describe('記事検索条件の性質', () => {
+  it('媒体の重複・空文字を除去しても初出順を保持し、再適用しても変わらないこと', () => {
+    const media = fc.array(fc.constantFrom('qiita', 'zenn', 'hatena', ''))
+    fc.assert(
+      fc.property(media, (input) => {
+        const result = articleQuerySchema.parse({ media: input })
+        const expected = input.filter(
+          (value, index) => value !== '' && input.indexOf(value) === index,
+        )
+        expect(result.media ?? []).toEqual(expected)
+        expect(articleQuerySchema.parse(result)).toEqual(result)
+      }),
+    )
+  })
+
+  it('有効な媒体に未知の媒体が混ざれば全体を拒否すること', () => {
+    const unknownMedia = fc
+      .string({ unit: 'grapheme' })
+      .filter((value) => !['', 'qiita', 'zenn', 'hatena'].includes(value))
+    fc.assert(
+      fc.property(
+        fc.array(fc.constantFrom('qiita', 'zenn', 'hatena')),
+        unknownMedia,
+        (media, invalid) => {
+          expect(articleQuerySchema.safeParse({ media: [...media, invalid] }).success).toBe(false)
+        },
+      ),
+    )
+  })
+
+  it('日付範囲は開始日が終了日以下の場合に限り受理すること', () => {
+    const day = fc
+      .date({ min: new Date('2000-01-01'), max: new Date('2099-12-31'), noInvalidDate: true })
+      .map((date) => date.toISOString().slice(0, 10))
+    fc.assert(
+      fc.property(day, day, (from, to) => {
+        expect(articleQuerySchema.safeParse({ from, to }).success).toBe(from <= to)
+      }),
+    )
   })
 })

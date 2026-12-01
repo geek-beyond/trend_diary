@@ -1,3 +1,4 @@
+import * as fc from 'fast-check'
 import { Hono } from 'hono'
 import type { Mock } from 'vitest'
 import type { Env } from '@/env'
@@ -147,5 +148,147 @@ describe('articleCache ミドルウェア', () => {
       expect(handler).toHaveBeenCalledOnce()
       expect(put).not.toHaveBeenCalled()
     })
+  })
+})
+
+interface CacheModel {
+  saved: Map<string, string>
+  handlerCalls: number
+}
+
+interface CacheReal {
+  app: Hono<Env>
+  cache: ReturnType<typeof stubEdgeCache>
+  handler: Mock
+}
+
+interface CacheRequest {
+  page: number
+  method: 'GET' | 'POST'
+  cookie: string
+  session: boolean
+  disabled: boolean
+  status: number
+}
+
+function advanceCacheModel(model: CacheModel, options: CacheRequest, url: string) {
+  const read = options.method === 'GET' && !options.session && !options.disabled
+  const cached = read ? model.saved.get(url) : undefined
+  if (cached !== undefined) return { read, write: false, body: cached, status: 200 }
+  model.handlerCalls += 1
+  const body = `response-${model.handlerCalls}`
+  const write = read && options.status === 200
+  if (write) model.saved.set(url, body)
+  return { read, write, body, status: options.status }
+}
+
+function cacheRequestCommand(input: Partial<CacheRequest>): fc.AsyncCommand<CacheModel, CacheReal> {
+  const options: CacheRequest = {
+    page: 1,
+    method: 'GET',
+    cookie: '',
+    session: false,
+    disabled: false,
+    status: 200,
+    ...input,
+  }
+  return {
+    check: () => true,
+    async run(model, real) {
+      const url = `https://example.com/api/articles?page=${options.page}`
+      const expected = advanceCacheModel(model, options, url)
+      const matchCalls = real.cache.match.mock.calls.length
+      const putCalls = real.cache.put.mock.calls.length
+      const pending: Promise<void>[] = []
+      const res = await real.app.request(
+        url,
+        {
+          method: options.method,
+          headers: { Cookie: options.cookie, 'X-Test-Status': String(options.status) },
+        },
+        { ...TEST_ENV, EDGE_CACHE_DISABLED: options.disabled ? 'true' : undefined },
+        {
+          waitUntil: (promise) => {
+            pending.push(promise.then(() => undefined))
+          },
+          passThroughOnException: () => {},
+          props: {},
+        },
+      )
+      await Promise.all(pending)
+      expect(res.status).toBe(expected.status)
+      expect(await res.text()).toBe(expected.body)
+      expect(real.handler).toHaveBeenCalledTimes(model.handlerCalls)
+      expect(real.cache.match).toHaveBeenCalledTimes(matchCalls + Number(expected.read))
+      expect(real.cache.put).toHaveBeenCalledTimes(putCalls + Number(expected.write))
+      expect([...real.cache.store.keys()].toSorted()).toEqual([...model.saved.keys()].toSorted())
+      for (const [key, body] of model.saved) {
+        const cached = real.cache.store.get(key)
+        expect(await cached?.clone().text()).toBe(body)
+        expect(cached?.headers.get('Set-Cookie')).toBeNull()
+        expect(cached?.headers.get('Cache-Control')).toBe(
+          `public, s-maxage=${ARTICLE_CACHE_TTL_SECONDS}`,
+        )
+      }
+    },
+    toString: () => `request(${JSON.stringify(options)})`,
+  }
+}
+
+describe('記事キャッシュの状態遷移', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('URL・Cookie・メソッド・無効化・応答状態を切り替えても共有キャッシュの内容とhandler実行がモデルと一致すること', async () => {
+    const cookie = fc
+      .tuple(fc.boolean(), fc.uuid(), fc.constantFrom('', '.0', '.1'), fc.boolean())
+      .map(([session, token, chunk, first]) => {
+        const value = session ? `sb-${token}-auth-token${chunk}=secret` : `theme=${token}`
+        return { session, cookie: first ? `${value}; locale=ja` : `locale=ja;  ${value}` }
+      })
+    const command = fc
+      .record({
+        page: fc.integer({ min: 1, max: 3 }),
+        method: fc.constantFrom<'GET' | 'POST'>('GET', 'POST'),
+        cookie,
+        disabled: fc.boolean(),
+        status: fc.constantFrom(200, 404, 500),
+      })
+      .map(({ cookie: credentials, ...options }) =>
+        cacheRequestCommand({ ...options, ...credentials }),
+      )
+    await fc.assert(
+      fc.asyncProperty(fc.commands([command], { maxCommands: 25 }), async (commands) => {
+        // 試行・縮小ごとに新しいキャッシュを使い、操作列だけで状態を再現できるようにするため。
+        const cache = stubEdgeCache()
+        const handler = vi.fn(
+          (c) =>
+            new Response(`response-${handler.mock.calls.length}`, {
+              status: Number(c.req.header('X-Test-Status')),
+              headers: { 'Set-Cookie': 'private=value' },
+            }),
+        )
+        const app = new Hono<Env>().use('/api/articles', articleCache).all('/api/articles', handler)
+        await fc.asyncModelRun(
+          () => ({ model: { saved: new Map(), handlerCalls: 0 }, real: { app, cache, handler } }),
+          commands,
+        )
+      }),
+      {
+        numRuns: 50,
+        examples: [
+          [
+            [
+              cacheRequestCommand({}),
+              cacheRequestCommand({ cookie: 'sb-project-auth-token.0=secret', session: true }),
+              cacheRequestCommand({ disabled: true, status: 500 }),
+              cacheRequestCommand({ page: 2, status: 404 }),
+              cacheRequestCommand({ status: 500 }),
+            ],
+          ],
+        ],
+      },
+    )
   })
 })

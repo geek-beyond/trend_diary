@@ -21,11 +21,13 @@
     "neverthrow": "catalog:"
   },
   "devDependencies": {
+    "@cloudflare/vitest-plugin": "catalog:",
     "@cloudflare/workers-types": "catalog:",
     "@trend-diary/config": "workspace:*",
     "@types/node": "catalog:",
     "drizzle-kit": "0.31.11",
     "fast-check": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "wrangler": "catalog:"
   }
 }

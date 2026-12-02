@@ -27,6 +27,6 @@
     "@types/node": "catalog:",
     "fast-check": "catalog:",
     "vitest": "catalog:",
-    "vitest-mock-extended": "^5.1.1"
+    "vitest-mock-extended": "^6.0.1"
   }
 }

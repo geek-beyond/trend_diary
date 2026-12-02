@@ -34,7 +34,6 @@ export default defineConfig(() => {
               'src/server/**/*.test.ts',
               'src/middleware/**/*.test.ts',
               'src/common/**/*.test.ts',
-              'src/test/migrations/**/*.test.ts',
             ],
           },
         },

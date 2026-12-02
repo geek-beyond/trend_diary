@@ -5,7 +5,7 @@ import { describe, expect, it, onTestFinished } from 'vitest'
 import { getPlatformProxy } from 'wrangler'
 
 const migrations = await readD1Migrations(
-  fileURLToPath(new URL('../../../../../packages/datastore/migrations', import.meta.url)),
+  fileURLToPath(new URL('../../migrations', import.meta.url)),
 )
 
 async function apply(db: D1Database, selected: typeof migrations) {
@@ -16,8 +16,9 @@ async function apply(db: D1Database, selected: typeof migrations) {
 
 async function database(through = 4) {
   const proxy = await getPlatformProxy<{ DB: D1Database }>({
-    configPath: fileURLToPath(new URL('../../../wrangler.toml', import.meta.url)),
+    configPath: fileURLToPath(new URL('./wrangler.json', import.meta.url)),
     persist: false,
+    remoteBindings: false,
   })
   onTestFinished(() => proxy.dispose())
   await apply(proxy.env.DB, migrations.slice(0, through))
